@@ -1,5 +1,4 @@
-// mbedtls configuration for Pico W — Firebase HTTPS client
-// Based on pico-sdk/test/kitchen_sink/mbedtls_config.h
+// mbedtls configuration for Pico W
 #include <limits.h>
 
 #define MBEDTLS_NO_PLATFORM_ENTROPY
@@ -21,8 +20,6 @@
 #define MBEDTLS_AES_C
 #define MBEDTLS_ASN1_PARSE_C
 #define MBEDTLS_ASN1_WRITE_C
-// BASE64 não é mais necessário (removido JWT)
-// #define MBEDTLS_BASE64_C
 #define MBEDTLS_BIGNUM_C
 #define MBEDTLS_CIPHER_C
 #define MBEDTLS_CTR_DRBG_C
@@ -31,12 +28,8 @@
 #define MBEDTLS_GCM_C
 #define MBEDTLS_MD_C
 #define MBEDTLS_OID_C
-// PEM parse não é mais necessário (removido JWT)
-// #define MBEDTLS_PEM_PARSE_C
 #define MBEDTLS_PK_C
 #define MBEDTLS_PK_PARSE_C
-// PK write não é mais necessário
-// #define MBEDTLS_PK_WRITE_C
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_RSA_C
 #define MBEDTLS_SHA1_C
@@ -58,6 +51,4 @@
 #define MBEDTLS_ECDSA_C
 
 #define MBEDTLS_PLATFORM_MS_TIME_ALT
-
-// Debug — TLS handshake diagnostics
 #define MBEDTLS_DEBUG_C

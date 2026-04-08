@@ -2,6 +2,7 @@ build/
 **/build/
 dist/
 **/dist/
+.cmake/
 
 # Python caches and virtual envs
 __pycache__/
@@ -16,6 +17,10 @@ env/
 logs/
 *.sqlite3
 db.sqlite3
+*.db
+*.db-shm
+*.db-wal
+.env
 
 # Django collected static files
 staticfiles/
@@ -26,6 +31,7 @@ staticfiles/
 *.exe
 *.uf2
 *.bin
+*.map
 
 # Secrets
 *.json

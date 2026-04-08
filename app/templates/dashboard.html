@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LoRaDash | Monitoramento</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="logo">
+      <span class="logo-icon">L</span>
+      <span class="logo-text">LoRaDash</span>
+    </div>
+
+    <nav class="nav">
+      <a class="nav-item active" data-view="dashboard" href="#">
+        <span class="nav-icon">D</span> Dashboard
+      </a>
+      <a class="nav-item" data-view="historico" href="#">
+        <span class="nav-icon">H</span> Historico
+      </a>
+      <a class="nav-item" data-view="alertas" href="#">
+        <span class="nav-icon">A</span> Alertas
+        <span class="badge" id="alert-badge" style="display:none">0</span>
+      </a>
+      <a class="nav-item" data-view="registros" href="#">
+        <span class="nav-icon">R</span> Registros
+      </a>
+      <a class="nav-item" data-view="config" href="#">
+        <span class="nav-icon">C</span> Configurar
+      </a>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="status-chip" id="serial-status">
+        <span class="dot"></span>
+        <span class="status-text">Inicializando...</span>
+      </div>
+      <div class="uptime" id="uptime-display">--:--:--</div>
+      <div class="user-info">{{ user }}</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="view active" id="view-dashboard">
+      <header class="view-header">
+        <h1>Dashboard</h1>
+        <div class="live-indicator"><span class="pulse"></span> AO VIVO</div>
+      </header>
+
+      <div class="cards">
+        <div class="card card--primary">
+          <div class="card-label">Temperatura</div>
+          <div class="card-value" id="card-temp">--.-</div>
+          <div class="card-unit">degC</div>
+          <div class="card-sub" id="card-temp-sub">ultima leitura</div>
+        </div>
+        <div class="card card--secondary">
+          <div class="card-label">Sinal LoRa</div>
+          <div class="card-value" id="card-rssi">---</div>
+          <div class="card-unit">dBm</div>
+          <div class="rssi-bar"><div class="rssi-fill" id="rssi-fill"></div></div>
+        </div>
+        <div class="card card--stat">
+          <div class="card-label">Max 24h</div>
+          <div class="card-value" id="stat-max">--.-</div>
+          <div class="card-unit">degC</div>
+        </div>
+        <div class="card card--stat">
+          <div class="card-label">Min 24h</div>
+          <div class="card-value" id="stat-min">--.-</div>
+          <div class="card-unit">degC</div>
+        </div>
+        <div class="card card--stat">
+          <div class="card-label">Media 24h</div>
+          <div class="card-value" id="stat-avg">--.-</div>
+          <div class="card-unit">degC</div>
+        </div>
+        <div class="card card--stat">
+          <div class="card-label">Total de Leituras</div>
+          <div class="card-value" id="stat-total">--</div>
+          <div class="card-unit">registros</div>
+        </div>
+      </div>
+
+      <div class="chart-container">
+        <div class="chart-header">
+          <span class="chart-title">Temperatura em Tempo Real</span>
+          <div class="chart-controls">
+            <button class="btn-range active" data-range="30">30 min</button>
+            <button class="btn-range" data-range="60">1h</button>
+            <button class="btn-range" data-range="360">6h</button>
+            <button class="btn-range" data-range="1440">24h</button>
+          </div>
+        </div>
+        <canvas id="tempChart" height="140"></canvas>
+      </div>
+
+      <div id="alert-toast" class="alert-toast hidden"></div>
+    </section>
+
+    <section class="view" id="view-historico">
+      <header class="view-header">
+        <h1>Historico de Leituras</h1>
+        <div class="export-controls">
+          <select id="export-range" class="select">
+            <option value="">Todo o historico</option>
+            <option value="24">Ultimas 24h</option>
+            <option value="168">Ultimos 7 dias</option>
+            <option value="720">Ultimos 30 dias</option>
+          </select>
+          <button class="btn btn--primary" id="btn-export">Exportar CSV</button>
+        </div>
+      </header>
+
+      <div class="table-wrapper">
+        <table class="data-table" id="history-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Data / Hora</th>
+              <th>Temperatura</th>
+              <th>pH</th>
+              <th>Sinal</th>
+            </tr>
+          </thead>
+          <tbody id="history-body">
+            <tr><td colspan="5" class="loading-cell">Carregando...</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span id="history-count">-- registros</span>
+        <button class="btn btn--ghost" id="btn-load-more">Atualizar</button>
+      </div>
+    </section>
+
+    <section class="view" id="view-alertas">
+      <header class="view-header">
+        <h1>Historico de Alertas</h1>
+      </header>
+      <div class="alert-list" id="alert-list">
+        <div class="loading-cell">Carregando...</div>
+      </div>
+    </section>
+
+    <section class="view" id="view-registros">
+      <header class="view-header">
+        <h1>Registros Manuais</h1>
+        <button class="btn btn--primary" id="btn-novo-registro">+ Novo Registro</button>
+      </header>
+
+      <div class="tabs">
+        <button class="tab active" data-tab="tab-registros">Historico</button>
+        <button class="tab" data-tab="tab-parametros">Parametros</button>
+      </div>
+
+      <div class="tab-content active" id="tab-registros">
+        <div class="reg-toolbar">
+          <select id="reg-filter-range" class="select" style="width:200px">
+            <option value="">Todo o historico</option>
+            <option value="24">Ultimas 24h</option>
+            <option value="168">Ultimos 7 dias</option>
+            <option value="720">Ultimos 30 dias</option>
+          </select>
+          <button class="btn btn--ghost" id="btn-export-registros">Exportar CSV</button>
+        </div>
+        <div id="reg-list" class="reg-list">
+          <div class="loading-cell">Carregando...</div>
+        </div>
+      </div>
+
+      <div class="tab-content" id="tab-parametros">
+        <div class="reg-toolbar">
+          <button class="btn btn--primary" id="btn-novo-parametro">+ Novo Parametro</button>
+        </div>
+        <div id="param-list" class="param-list">
+          <div class="loading-cell">Carregando...</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-config">
+      <header class="view-header">
+        <h1>Configuracoes de Alertas</h1>
+      </header>
+
+      <div class="config-card">
+        <div class="config-section">
+          <h2>Limites de Temperatura</h2>
+          <div class="form-row">
+            <div class="form-group">
+              <label>Temperatura Minima</label>
+              <input type="number" id="cfg-temp-min" class="input" step="0.1" placeholder="ex: 0" />
+            </div>
+            <div class="form-group">
+              <label>Temperatura Maxima</label>
+              <input type="number" id="cfg-temp-max" class="input" step="0.1" placeholder="ex: 50" />
+            </div>
+          </div>
+        </div>
+
+        <div class="config-section">
+          <h2>Limites de pH</h2>
+          <div class="form-row">
+            <div class="form-group">
+              <label>pH Minimo</label>
+              <input type="number" id="cfg-ph-min" class="input" step="0.1" placeholder="ex: 6.0" />
+            </div>
+            <div class="form-group">
+              <label>pH Maximo</label>
+              <input type="number" id="cfg-ph-max" class="input" step="0.1" placeholder="ex: 8.0" />
+            </div>
+          </div>
+        </div>
+
+        <div class="config-section">
+          <div class="toggle-row">
+            <div>
+              <h2>Alertas Ativos</h2>
+              <p class="hint">Desative para pausar os alertas sem apagar a configuracao.</p>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="cfg-enabled" checked />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-actions">
+          <button class="btn btn--primary" id="btn-save-config">Salvar Configuracoes</button>
+          <span class="save-status" id="save-status"></span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="modal-backdrop hidden" id="modal-registro">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Novo Registro Manual</h2>
+        <button class="modal-close" id="btn-close-registro">X</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>Responsavel</label>
+          <input type="text" id="reg-responsavel" class="input" placeholder="Nome da tecnica" />
+        </div>
+        <div class="form-group" style="margin-top:14px">
+          <label>Observacao (opcional)</label>
+          <input type="text" id="reg-observacao" class="input" placeholder="Ex: coleta pos-filtragem" />
+        </div>
+        <div style="margin-top:20px">
+          <div class="param-header-row">
+            <span class="param-col-label">Parametro</span>
+            <span class="param-col-label">Valor</span>
+            <span class="param-col-label">Incluir</span>
+          </div>
+          <div id="reg-campos"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn--ghost" id="btn-cancel-registro">Cancelar</button>
+        <button class="btn btn--primary" id="btn-salvar-registro">Salvar Registro</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-parametro">
+    <div class="modal modal--sm">
+      <div class="modal-header">
+        <h2 id="modal-param-title">Novo Parametro</h2>
+        <button class="modal-close" id="btn-close-parametro">X</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="param-edit-id" />
+        <div class="form-group">
+          <label>Nome *</label>
+          <input type="text" id="param-nome" class="input" placeholder="Ex: Alcalinidade" />
+        </div>
+        <div class="form-group" style="margin-top:12px">
+          <label>Unidade</label>
+          <input type="text" id="param-unidade" class="input" placeholder="Ex: mg/L" />
+        </div>
+        <div class="form-group" style="margin-top:12px">
+          <label>Descricao</label>
+          <input type="text" id="param-descricao" class="input" placeholder="Descricao opcional" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn--ghost" id="btn-cancel-parametro">Cancelar</button>
+        <button class="btn btn--primary" id="btn-salvar-parametro">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <script id="bootstrap-data" type="application/json">{{ bootstrap_json | safe }}</script>
+  <script defer src="/static/js/app.js"></script>
+</body>
+</html>

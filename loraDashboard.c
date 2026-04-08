@@ -1,47 +1,30 @@
 /**
- * Receptor LoRa + WiFi → Django (Pico W)
+ * Receptor LoRa + WiFi -> servidor HTTP (Pico W)
  *
- * Recebe dados de sensores via LoRa e envia via HTTP simples
- * ao servidor Django, que repassa ao Firebase Firestore.
- *
- * === PINAGEM ===
- * Módulo LoRa SX127x (SPI0):
- *   MISO  -> GPIO 16
- *   CS    -> GPIO 17
- *   SCK   -> GPIO 18
- *   MOSI  -> GPIO 19
- *   RESET -> GPIO 20
- *   DIO0  -> GPIO 21
- *
- * LEDs: GPIOs 11, 12, 13
+ * Recuperado a partir do historico local do projeto.
+ * Mantido como referencia original do firmware combinado.
  */
 
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
 #include "hardware/spi.h"
 #include "hardware/gpio.h"
 
-#include "lwip/dns.h"
 #include "lwip/tcp.h"
 
-// =============================================
-// CONFIGURAÇÃO WiFi
-// =============================================
-#define WIFI_SSID     "G3_INTERNA"
-#define WIFI_PASSWORD "marciaeglaube"
+#define WIFI_SSID     "REPLACE_WITH_WIFI_SSID"
+#define WIFI_PASSWORD "REPLACE_WITH_WIFI_PASSWORD"
 
-// =============================================
-// Servidor Django (IP da máquina rodando o Django na rede local)
-// =============================================
-#define DJANGO_HOST   "192.168.0.3"   // <<< ALTERE para o IP do seu PC
+#define DJANGO_HOST   "REPLACE_WITH_SERVER_IP"
 #define DJANGO_PORT   8000
 #define DJANGO_PATH   "/api/ingest/"
-#define PICO_TOKEN    "pico-lora-2024-secret"
+#define PICO_TOKEN    "REPLACE_WITH_SHARED_TOKEN"
 
-// ---------- PINAGEM LORA (SPI) ----------
 #define LORA_MISO   16
 #define LORA_CS     17
 #define LORA_SCK    18
@@ -50,41 +33,38 @@
 #define LORA_DIO0   21
 #define SPI_PORT    spi0
 
-// ---------- Registradores SX127x ----------
-#define REG_FIFO                 0x00
-#define REG_OP_MODE              0x01
-#define REG_FRF_MSB              0x06
-#define REG_FRF_MID              0x07
-#define REG_FRF_LSB              0x08
-#define REG_PA_CONFIG            0x09
-#define REG_OCP                  0x0B
-#define REG_LNA                  0x0C
-#define REG_FIFO_ADDR_PTR       0x0D
-#define REG_FIFO_TX_BASE        0x0E
-#define REG_FIFO_RX_BASE        0x0F
-#define REG_FIFO_RX_CURRENT_ADDR 0x10
-#define REG_IRQ_FLAGS            0x12
-#define REG_RX_NB_BYTES         0x13
-#define REG_MODEM_CONFIG_1      0x1D
-#define REG_MODEM_CONFIG_2      0x1E
-#define REG_PREAMBLE_MSB        0x20
-#define REG_PREAMBLE_LSB        0x21
-#define REG_PAYLOAD_LENGTH      0x22
-#define REG_MODEM_CONFIG_3      0x26
-#define REG_PA_DAC              0x4D
+#define REG_FIFO                  0x00
+#define REG_OP_MODE               0x01
+#define REG_FRF_MSB               0x06
+#define REG_FRF_MID               0x07
+#define REG_FRF_LSB               0x08
+#define REG_PA_CONFIG             0x09
+#define REG_OCP                   0x0B
+#define REG_LNA                   0x0C
+#define REG_FIFO_ADDR_PTR         0x0D
+#define REG_FIFO_TX_BASE          0x0E
+#define REG_FIFO_RX_BASE          0x0F
+#define REG_FIFO_RX_CURRENT_ADDR  0x10
+#define REG_IRQ_FLAGS             0x12
+#define REG_RX_NB_BYTES           0x13
+#define REG_MODEM_CONFIG_1        0x1D
+#define REG_MODEM_CONFIG_2        0x1E
+#define REG_PREAMBLE_MSB          0x20
+#define REG_PREAMBLE_LSB          0x21
+#define REG_PAYLOAD_LENGTH        0x22
+#define REG_MODEM_CONFIG_3        0x26
+#define REG_PA_DAC                0x4D
 
-// ---------- Modos e flags ----------
 #define MODE_LONG_RANGE_MODE 0x80
 #define MODE_SLEEP           0x00
 #define MODE_STDBY           0x01
 #define MODE_TX              0x03
 #define MODE_RX_CONTINUOUS   0x05
 
-#define IRQ_TX_DONE_MASK     0x08
-#define IRQ_RX_DONE_MASK     0x40
+#define IRQ_TX_DONE_MASK      0x08
+#define IRQ_RX_DONE_MASK      0x40
 #define IRQ_PAYLOAD_CRC_ERROR 0x20
 
-// ---------- LEDs ----------
 #define LED_PIN1 11
 #define LED_PIN2 12
 #define LED_PIN3 13
@@ -97,9 +77,6 @@ void leds_update(void) {
     gpio_put(LED_PIN3, led_state);
 }
 
-// =============================================
-//  Funções de acesso SPI ao SX127x
-// =============================================
 static inline void lora_select(void)   { gpio_put(LORA_CS, 0); }
 static inline void lora_deselect(void) { gpio_put(LORA_CS, 1); }
 
@@ -126,28 +103,30 @@ void lora_reset_hw(void) {
     sleep_ms(10);
 }
 
-// =============================================
-//  Inicialização do SX127x — otimizado para alcance máximo
-// =============================================
 void lora_setup(uint64_t frequency) {
     spi_init(SPI_PORT, 1000 * 1000);
     gpio_set_function(LORA_MISO, GPIO_FUNC_SPI);
     gpio_set_function(LORA_MOSI, GPIO_FUNC_SPI);
-    gpio_set_function(LORA_SCK,  GPIO_FUNC_SPI);
+    gpio_set_function(LORA_SCK, GPIO_FUNC_SPI);
 
-    gpio_init(LORA_CS);    gpio_set_dir(LORA_CS, GPIO_OUT);    lora_deselect();
-    gpio_init(LORA_RESET); gpio_set_dir(LORA_RESET, GPIO_OUT);
-    gpio_init(LORA_DIO0);  gpio_set_dir(LORA_DIO0, GPIO_IN);
+    gpio_init(LORA_CS);
+    gpio_set_dir(LORA_CS, GPIO_OUT);
+    lora_deselect();
+
+    gpio_init(LORA_RESET);
+    gpio_set_dir(LORA_RESET, GPIO_OUT);
+
+    gpio_init(LORA_DIO0);
+    gpio_set_dir(LORA_DIO0, GPIO_IN);
 
     lora_reset_hw();
-
     lora_write(REG_OP_MODE, MODE_LONG_RANGE_MODE | MODE_SLEEP);
     sleep_ms(10);
 
     uint64_t frf = (frequency << 19) / 32000000ULL;
     lora_write(REG_FRF_MSB, (frf >> 16) & 0xFF);
-    lora_write(REG_FRF_MID, (frf >> 8)  & 0xFF);
-    lora_write(REG_FRF_LSB,  frf        & 0xFF);
+    lora_write(REG_FRF_MID, (frf >> 8) & 0xFF);
+    lora_write(REG_FRF_LSB, frf & 0xFF);
 
     lora_write(REG_PA_CONFIG, 0xFF);
     lora_write(REG_PA_DAC, 0x87);
@@ -165,12 +144,9 @@ void lora_setup(uint64_t frequency) {
     printf("[LoRa] Inicializado: 915 MHz, SF12, BW125, CR4/8, +20dBm\n");
 }
 
-// =============================================
-//  Recepção LoRa (non-blocking)
-// =============================================
 static bool lora_rx_started = false;
 
-int lora_receive_nb(char* buf, int max_len) {
+int lora_receive_nb(char *buf, int max_len) {
     if (!lora_rx_started) {
         lora_write(REG_OP_MODE, MODE_LONG_RANGE_MODE | MODE_RX_CONTINUOUS);
         lora_rx_started = true;
@@ -199,9 +175,6 @@ int lora_receive_nb(char* buf, int max_len) {
     return len;
 }
 
-// =============================================
-//  HTTP Client simples (TCP puro, sem TLS)
-// =============================================
 typedef struct {
     struct tcp_pcb *pcb;
     bool connected;
@@ -220,8 +193,8 @@ static err_t http_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t 
         ctx->done = true;
         return ERR_OK;
     }
-    struct pbuf *q;
-    for (q = p; q != NULL; q = q->next) {
+
+    for (struct pbuf *q = p; q != NULL; q = q->next) {
         size_t space = ctx->response_cap - ctx->response_len - 1;
         size_t copy = (q->len < space) ? q->len : space;
         if (copy > 0) {
@@ -230,6 +203,7 @@ static err_t http_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t 
             ctx->response[ctx->response_len] = '\0';
         }
     }
+
     tcp_recved(pcb, p->tot_len);
     pbuf_free(p);
     return ERR_OK;
@@ -250,30 +224,27 @@ static err_t http_connected_cb(void *arg, struct tcp_pcb *pcb, err_t err) {
         ctx->done = true;
         return err;
     }
-    ctx->connected = true;
 
-    err_t werr = tcp_write(pcb, ctx->request, (u16_t)ctx->request_len, TCP_WRITE_FLAG_COPY);
-    if (werr == ERR_OK) {
+    ctx->connected = true;
+    err_t write_error = tcp_write(pcb, ctx->request, (u16_t)ctx->request_len, TCP_WRITE_FLAG_COPY);
+    if (write_error == ERR_OK) {
         tcp_output(pcb);
     } else {
-        printf("[HTTP] Erro write: %d\n", werr);
+        printf("[HTTP] Erro write: %d\n", write_error);
         ctx->error = true;
         ctx->done = true;
     }
     return ERR_OK;
 }
 
-// Envia HTTP POST e retorna resposta
 static bool http_post(const char *host, uint16_t port, const char *path,
                       const char *body, char *resp_buf, size_t resp_buf_size) {
-    // Parse IP
     ip_addr_t addr;
-    if (!ip4addr_aton(host, &addr)) {
+    if (!ipaddr_aton(host, &addr)) {
         printf("[HTTP] IP invalido: %s\n", host);
         return false;
     }
 
-    // Monta request HTTP
     size_t body_len = body ? strlen(body) : 0;
     static char request[1024];
     int req_len = snprintf(request, sizeof(request),
@@ -287,9 +258,14 @@ static bool http_post(const char *host, uint16_t port, const char *path,
         path, host, port, body_len, body ? body : "");
 
     http_ctx_t ctx = {
-        .connected = false, .done = false, .error = false,
-        .response = resp_buf, .response_len = 0, .response_cap = resp_buf_size,
-        .request = request, .request_len = (size_t)req_len,
+        .connected = false,
+        .done = false,
+        .error = false,
+        .response = resp_buf,
+        .response_len = 0,
+        .response_cap = resp_buf_size,
+        .request = request,
+        .request_len = (size_t)req_len,
     };
     resp_buf[0] = '\0';
 
@@ -308,13 +284,11 @@ static bool http_post(const char *host, uint16_t port, const char *path,
 
     err_t conn_err = tcp_connect(pcb, &addr, port, http_connected_cb);
     cyw43_arch_lwip_end();
-
     if (conn_err != ERR_OK) {
         printf("[HTTP] Erro connect: %d\n", conn_err);
         return false;
     }
 
-    // Poll até completar
     absolute_time_t timeout = make_timeout_time_ms(10000);
     while (!ctx.done && absolute_time_diff_us(get_absolute_time(), timeout) > 0) {
         cyw43_arch_poll();
@@ -334,9 +308,6 @@ static bool http_post(const char *host, uint16_t port, const char *path,
     return true;
 }
 
-// =============================================
-//  Envia dados ao Django
-// =============================================
 static void send_to_django(float ph, float temp) {
     static char body[256];
     snprintf(body, sizeof(body),
@@ -344,8 +315,7 @@ static void send_to_django(float ph, float temp) {
         PICO_TOKEN, ph, temp);
 
     static char response[1024];
-    bool ok = http_post(DJANGO_HOST, DJANGO_PORT, DJANGO_PATH,
-                        body, response, sizeof(response));
+    bool ok = http_post(DJANGO_HOST, DJANGO_PORT, DJANGO_PATH, body, response, sizeof(response));
 
     if (ok) {
         if (strstr(response, "200 OK")) {
@@ -361,50 +331,45 @@ static void send_to_django(float ph, float temp) {
     }
 }
 
-// =============================================
-//  Main
-// =============================================
 int main() {
     stdio_init_all();
     sleep_ms(2000);
 
-    printf("=== LoRa Receiver → Django → Firebase (Pico W) ===\n");
+    printf("=== LoRa Receiver -> servidor HTTP (Pico W) ===\n");
 
-    // --- WiFi ---
     if (cyw43_arch_init()) {
         printf("[WiFi] Falha ao inicializar cyw43\n");
         return 1;
     }
+
     cyw43_arch_enable_sta_mode();
     printf("[WiFi] Conectando a '%s'...\n", WIFI_SSID);
-
-    if (cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASSWORD,
-            CYW43_AUTH_WPA2_AES_PSK, 15000)) {
+    if (cyw43_arch_wifi_connect_timeout_ms(
+            WIFI_SSID, WIFI_PASSWORD, CYW43_AUTH_WPA2_AES_PSK, 15000)) {
         printf("[WiFi] Falha ao conectar!\n");
         return 1;
     }
     printf("[WiFi] Conectado!\n");
 
-    // --- LEDs ---
     gpio_init(LED_PIN1); gpio_set_dir(LED_PIN1, GPIO_OUT);
     gpio_init(LED_PIN2); gpio_set_dir(LED_PIN2, GPIO_OUT);
     gpio_init(LED_PIN3); gpio_set_dir(LED_PIN3, GPIO_OUT);
     leds_update();
 
-    // --- LoRa ---
     lora_setup(915000000ULL);
 
     printf("[Main] Pronto! Aguardando dados LoRa...\n");
-    printf("[Main] Django endpoint: http://%s:%d%s\n", DJANGO_HOST, DJANGO_PORT, DJANGO_PATH);
+    printf("[Main] Endpoint: http://%s:%d%s\n", DJANGO_HOST, DJANGO_PORT, DJANGO_PATH);
+
     int recv_count = 0;
     char buf[128];
-
     while (true) {
         cyw43_arch_poll();
 
         int len = lora_receive_nb(buf, sizeof(buf) - 1);
         if (len > 0) {
-            float ph = 0, temp = 0;
+            float ph = 0.0f;
+            float temp = 0.0f;
             if (sscanf(buf, "PH:%f,TEMP:%f", &ph, &temp) == 2) {
                 recv_count++;
                 led_state = !led_state;
